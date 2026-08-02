@@ -11,6 +11,7 @@ assert SPEC.loader
 sys.modules[SPEC.name] = checkers
 SPEC.loader.exec_module(checkers)
 CheckersGame = checkers.CheckersGame
+choose_ai_move = checkers.choose_ai_move
 
 
 class CheckersGameTests(unittest.TestCase):
@@ -56,6 +57,33 @@ class CheckersGameTests(unittest.TestCase):
         game.turn = "b"
         game._update_winner()
         self.assertEqual(game.winner, "r")
+
+    def test_ai_returns_a_legal_move(self):
+        game = CheckersGame()
+        game.turn = "b"
+        selected = choose_ai_move(game)
+        self.assertIsNotNone(selected)
+        source, destination = selected
+        legal_destinations = {
+            move.destination for move in game.available_moves()[source]
+        }
+        self.assertIn(destination, legal_destinations)
+
+    def test_ai_obeys_forced_capture(self):
+        game = CheckersGame()
+        game.board = {(2, 1): "b", (3, 2): "r", (2, 5): "b"}
+        game.turn = "b"
+        self.assertEqual(choose_ai_move(game), ((2, 1), (4, 3)))
+
+    def test_ai_continues_multiple_jump(self):
+        game = CheckersGame()
+        game.board = {(2, 1): "b", (3, 2): "r", (5, 4): "r"}
+        game.turn = "b"
+        first = choose_ai_move(game)
+        self.assertEqual(first, ((2, 1), (4, 3)))
+        self.assertTrue(game.move(*first))
+        self.assertEqual(game.forced_piece, (4, 3))
+        self.assertEqual(choose_ai_move(game), ((4, 3), (6, 5)))
 
 
 if __name__ == "__main__":

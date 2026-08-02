@@ -158,6 +158,100 @@ class CheckersGame:
             self.winner = self.opponent(self.turn)
 
 
+def _move_options(game: CheckersGame) -> List[Tuple[Position, Position]]:
+    return [
+        (source, move.destination)
+        for source, moves in sorted(game.available_moves().items())
+        for move in sorted(moves, key=lambda item: item.destination)
+    ]
+
+
+def _copy_game(game: CheckersGame) -> CheckersGame:
+    copied = CheckersGame.__new__(CheckersGame)
+    copied.board = dict(game.board)
+    copied.turn = game.turn
+    copied.forced_piece = game.forced_piece
+    copied.winner = game.winner
+    return copied
+
+
+def _evaluate(game: CheckersGame, ai_player: str) -> int:
+    if game.winner == ai_player:
+        return 10000
+    if game.winner == game.opponent(ai_player):
+        return -10000
+
+    score = 0
+    for (row, col), piece in game.board.items():
+        value = 175 if piece.isupper() else 100
+        if 2 <= row <= 5 and 2 <= col <= 5:
+            value += 8
+        if not piece.isupper():
+            value += row * 2 if piece == "b" else (7 - row) * 2
+        score += value if game.owner(piece) == ai_player else -value
+    return score
+
+
+def _minimax(
+    game: CheckersGame,
+    depth: int,
+    ai_player: str,
+    alpha: int,
+    beta: int,
+) -> int:
+    if depth == 0 or game.winner:
+        return _evaluate(game, ai_player)
+
+    options = _move_options(game)
+    if not options:
+        game._update_winner()
+        return _evaluate(game, ai_player)
+
+    maximizing = game.turn == ai_player
+    if maximizing:
+        best = -100000
+        for source, destination in options:
+            child = _copy_game(game)
+            child.move(source, destination)
+            best = max(best, _minimax(child, depth - 1, ai_player, alpha, beta))
+            alpha = max(alpha, best)
+            if beta <= alpha:
+                break
+        return best
+
+    best = 100000
+    for source, destination in options:
+        child = _copy_game(game)
+        child.move(source, destination)
+        best = min(best, _minimax(child, depth - 1, ai_player, alpha, beta))
+        beta = min(beta, best)
+        if beta <= alpha:
+            break
+    return best
+
+
+def choose_ai_move(
+    game: CheckersGame,
+    ai_player: str = "b",
+    depth: int = 3,
+) -> Optional[Tuple[Position, Position]]:
+    """Choose a deterministic move with a small alpha-beta minimax search."""
+    if game.winner or game.turn != ai_player:
+        return None
+
+    options = _move_options(game)
+    best_move: Optional[Tuple[Position, Position]] = None
+    best_score = -100000
+    for source, destination in options:
+        child = _copy_game(game)
+        child.move(source, destination)
+        score = _minimax(child, depth - 1, ai_player, -100000, 100000)
+        if score > best_score:
+            best_score = score
+            best_move = (source, destination)
+    return best_move
+
+
 class CheckersApp:
     BOARD_SIZE = 640
     CELL = BOARD_SIZE // 8
@@ -171,13 +265,107 @@ class CheckersApp:
         self.root = root
         self.game = CheckersGame()
         self.selected: Optional[Position] = None
+        self.mode: Optional[int] = None
+        self.ai_job: Optional[str] = None
         self.status = tk.StringVar()
 
         root.title("Testgame Checkers")
         root.resizable(False, False)
         root.configure(bg="#171b24")
+        self.show_menu()
 
-        header = tk.Frame(root, bg="#171b24")
+    def clear_root(self) -> None:
+        if self.ai_job:
+            self.root.after_cancel(self.ai_job)
+            self.ai_job = None
+        for widget in self.root.winfo_children():
+            widget.destroy()
+
+    def show_menu(self) -> None:
+        self.clear_root()
+        self.mode = None
+        self.selected = None
+
+        menu = tk.Frame(self.root, bg="#171b24", padx=58, pady=42)
+        menu.pack()
+        tk.Label(
+            menu,
+            text="TESTGAME",
+            font=("Sans", 14, "bold"),
+            fg="#3a86ff",
+            bg="#171b24",
+        ).pack()
+        tk.Label(
+            menu,
+            text="CHECKERS",
+            font=("Sans", 34, "bold"),
+            fg="#f5f7fa",
+            bg="#171b24",
+        ).pack(pady=(0, 6))
+        tk.Label(
+            menu,
+            text="Choose how you want to play",
+            font=("Sans", 12),
+            fg="#9da7b3",
+            bg="#171b24",
+        ).pack(pady=(0, 28))
+
+        preview = tk.Canvas(
+            menu,
+            width=240,
+            height=120,
+            bg="#171b24",
+            highlightthickness=0,
+        )
+        preview.pack(pady=(0, 26))
+        preview.create_oval(22, 18, 118, 114, fill=self.RED, outline="#e5e7eb", width=3)
+        preview.create_oval(122, 18, 218, 114, fill=self.BLACK, outline="#e5e7eb", width=3)
+        preview.create_text(120, 66, text="VS", fill=self.GOLD, font=("Sans", 14, "bold"))
+
+        self.menu_button(
+            menu,
+            "1 PLAYER  •  VS COMPUTER",
+            lambda: self.start_game(1),
+            "#3a86ff",
+        ).pack(fill="x", pady=6)
+        self.menu_button(
+            menu,
+            "2 PLAYERS  •  LOCAL GAME",
+            lambda: self.start_game(2),
+            "#424b5a",
+        ).pack(fill="x", pady=6)
+        tk.Label(
+            menu,
+            text="Red always moves first",
+            font=("Sans", 10),
+            fg="#6f7a87",
+            bg="#171b24",
+        ).pack(pady=(20, 0))
+
+    @staticmethod
+    def menu_button(parent: tk.Widget, text: str, command, color: str) -> tk.Button:
+        return tk.Button(
+            parent,
+            text=text,
+            command=command,
+            font=("Sans", 11, "bold"),
+            bg=color,
+            fg="white",
+            activebackground="#5a9aff",
+            activeforeground="white",
+            relief="flat",
+            padx=20,
+            pady=13,
+            cursor="hand2",
+        )
+
+    def start_game(self, mode: int) -> None:
+        self.clear_root()
+        self.mode = mode
+        self.game.reset()
+        self.selected = None
+
+        header = tk.Frame(self.root, bg="#171b24")
         header.pack(fill="x", padx=16, pady=(14, 8))
         tk.Label(
             header,
@@ -188,7 +376,20 @@ class CheckersApp:
         ).pack(side="left")
         tk.Button(
             header,
-            text="New game",
+            text="Menu",
+            command=self.show_menu,
+            bg="#424b5a",
+            fg="white",
+            activebackground="#596474",
+            activeforeground="white",
+            relief="flat",
+            padx=14,
+            pady=6,
+            cursor="hand2",
+        ).pack(side="right", padx=(8, 0))
+        tk.Button(
+            header,
+            text="Restart",
             command=self.restart,
             bg="#3a86ff",
             fg="white",
@@ -201,7 +402,7 @@ class CheckersApp:
         ).pack(side="right")
 
         tk.Label(
-            root,
+            self.root,
             textvariable=self.status,
             font=("Sans", 12),
             fg="#c9d1d9",
@@ -209,7 +410,7 @@ class CheckersApp:
         ).pack(fill="x", padx=16, pady=(0, 8))
 
         self.canvas = tk.Canvas(
-            root,
+            self.root,
             width=self.BOARD_SIZE,
             height=self.BOARD_SIZE,
             highlightthickness=0,
@@ -219,8 +420,12 @@ class CheckersApp:
         self.canvas.bind("<Button-1>", self.on_click)
 
         tk.Label(
-            root,
-            text="Red moves first • Captures are mandatory • Multiple jumps continue automatically",
+            self.root,
+            text=(
+                "You are Red • Computer is Black • Captures are mandatory"
+                if mode == 1
+                else "Red moves first • Captures are mandatory • Multiple jumps continue automatically"
+            ),
             font=("Sans", 10),
             fg="#8b949e",
             bg="#171b24",
@@ -228,11 +433,16 @@ class CheckersApp:
         self.draw()
 
     def restart(self) -> None:
+        if self.ai_job:
+            self.root.after_cancel(self.ai_job)
+            self.ai_job = None
         self.game.reset()
         self.selected = None
         self.draw()
 
     def on_click(self, event: tk.Event) -> None:
+        if self.game.winner or (self.mode == 1 and self.game.turn == "b"):
+            return
         position = (event.y // self.CELL, event.x // self.CELL)
         legal = self.game.available_moves()
 
@@ -240,12 +450,32 @@ class CheckersApp:
             if self.game.move(self.selected, position):
                 self.selected = self.game.forced_piece
                 self.draw()
+                if self.mode == 1 and self.game.turn == "b" and not self.game.winner:
+                    self.schedule_ai()
                 return
             self.selected = None
 
         if position in legal:
             self.selected = position
         self.draw()
+
+    def schedule_ai(self) -> None:
+        if not self.ai_job:
+            self.ai_job = self.root.after(350, self.perform_ai_move)
+
+    def perform_ai_move(self) -> None:
+        self.ai_job = None
+        if self.mode != 1 or self.game.winner or self.game.turn != "b":
+            return
+        selected = choose_ai_move(self.game, ai_player="b", depth=3)
+        if selected:
+            self.game.move(*selected)
+        else:
+            self.game._update_winner()
+        self.selected = self.game.forced_piece
+        self.draw()
+        if self.game.turn == "b" and not self.game.winner:
+            self.schedule_ai()
 
     def draw(self) -> None:
         self.canvas.delete("all")
@@ -298,14 +528,22 @@ class CheckersApp:
 
         if self.game.winner:
             name = "Red" if self.game.winner == "r" else "Black"
-            self.status.set(f"{name} wins! Select New game to play again.")
+            if self.mode == 1:
+                self.status.set("You win!" if self.game.winner == "r" else "Computer wins!")
+            else:
+                self.status.set(f"{name} wins!")
+        elif self.mode == 1 and self.game.turn == "b":
+            self.status.set("Computer is thinking…")
         elif self.game.forced_piece:
             self.status.set("Continue the capture with the highlighted piece.")
         else:
             name = "Red" if self.game.turn == "r" else "Black"
             capture = any(move.captured for moves in legal.values() for move in moves)
             suffix = " — capture required" if capture else ""
-            self.status.set(f"{name}'s turn{suffix}")
+            if self.mode == 1:
+                self.status.set(f"Your turn{suffix}")
+            else:
+                self.status.set(f"{name}'s turn{suffix}")
 
 
 def main() -> None:

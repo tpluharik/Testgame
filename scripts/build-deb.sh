@@ -2,7 +2,7 @@
 set -euo pipefail
 
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-package_root="$project_dir/build/testgame-checkers_1.0.0_all"
+package_root="$project_dir/build/testgame-checkers_1.1.0_all"
 output_dir="$project_dir/dist"
 
 rm -rf "$package_root"
@@ -26,4 +26,4 @@ install -m 0644 "$project_dir/LICENSE" \
 
 mkdir -p "$output_dir"
 dpkg-deb --root-owner-group --build "$package_root" \
-  "$output_dir/testgame-checkers_1.0.0_all.deb"
+  "$output_dir/testgame-checkers_1.1.0_all.deb"
