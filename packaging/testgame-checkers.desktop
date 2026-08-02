@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Testgame Checkers
+Comment=Play a local two-player game of checkers
+Exec=testgame-checkers
+Icon=testgame-checkers
+Terminal=false
+Categories=Game;BoardGame;
+Keywords=checkers;draughts;board;game;

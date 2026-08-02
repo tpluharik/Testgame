@@ -1,0 +1,10 @@
+Package: testgame-checkers
+Version: 1.0.0
+Section: games
+Priority: optional
+Architecture: all
+Depends: python3 (>= 3.8), python3-tk
+Maintainer: Tomáš Pluhařík <noreply@github.com>
+Description: Lightweight two-player graphical checkers game
+ Testgame Checkers is a local two-player implementation of English/American
+ checkers with mandatory captures, multiple jumps, kings, and a clean Tk GUI.
