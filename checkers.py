@@ -9,6 +9,7 @@ from typing import Dict, List, Optional, Tuple
 
 
 Position = Tuple[int, int]
+AI_DEPTHS = {"easy": 1, "medium": 3, "hard": 5}
 
 
 @dataclass(frozen=True)
@@ -252,9 +253,14 @@ def choose_ai_move(
     return best_move
 
 
+def calculate_board_geometry(width: int, height: int) -> Tuple[float, float, float, float]:
+    """Return centered board size, offsets, and cell size for a canvas."""
+    size = float(max(8, min(width, height)))
+    return size, (width - size) / 2, (height - size) / 2, size / 8
+
+
 class CheckersApp:
-    BOARD_SIZE = 640
-    CELL = BOARD_SIZE // 8
+    INITIAL_BOARD_SIZE = 640
     LIGHT = "#f1d9b5"
     DARK = "#7a4f36"
     RED = "#d84a4a"
@@ -266,11 +272,20 @@ class CheckersApp:
         self.game = CheckersGame()
         self.selected: Optional[Position] = None
         self.mode: Optional[int] = None
+        self.ai_level: Optional[str] = None
         self.ai_job: Optional[str] = None
         self.status = tk.StringVar()
+        self.canvas_width = self.INITIAL_BOARD_SIZE
+        self.canvas_height = self.INITIAL_BOARD_SIZE
+        self.board_size = float(self.INITIAL_BOARD_SIZE)
+        self.offset_x = 0.0
+        self.offset_y = 0.0
+        self.cell = self.board_size / 8
 
         root.title("Testgame Checkers")
-        root.resizable(False, False)
+        root.geometry("720x820")
+        root.minsize(480, 620)
+        root.resizable(True, True)
         root.configure(bg="#171b24")
         self.show_menu()
 
@@ -284,10 +299,11 @@ class CheckersApp:
     def show_menu(self) -> None:
         self.clear_root()
         self.mode = None
+        self.ai_level = None
         self.selected = None
 
         menu = tk.Frame(self.root, bg="#171b24", padx=58, pady=42)
-        menu.pack()
+        menu.pack(expand=True)
         tk.Label(
             menu,
             text="TESTGAME",
@@ -325,7 +341,7 @@ class CheckersApp:
         self.menu_button(
             menu,
             "1 PLAYER  •  VS COMPUTER",
-            lambda: self.start_game(1),
+            self.show_difficulty_menu,
             "#3a86ff",
         ).pack(fill="x", pady=6)
         self.menu_button(
@@ -341,6 +357,49 @@ class CheckersApp:
             fg="#6f7a87",
             bg="#171b24",
         ).pack(pady=(20, 0))
+
+    def show_difficulty_menu(self) -> None:
+        self.clear_root()
+        menu = tk.Frame(self.root, bg="#171b24", padx=58, pady=42)
+        menu.pack(expand=True)
+        tk.Label(
+            menu,
+            text="COMPUTER OPPONENT",
+            font=("Sans", 13, "bold"),
+            fg="#3a86ff",
+            bg="#171b24",
+        ).pack()
+        tk.Label(
+            menu,
+            text="CHOOSE DIFFICULTY",
+            font=("Sans", 27, "bold"),
+            fg="#f5f7fa",
+            bg="#171b24",
+        ).pack(pady=(4, 8))
+        tk.Label(
+            menu,
+            text="You play Red. The computer plays Black.",
+            font=("Sans", 11),
+            fg="#9da7b3",
+            bg="#171b24",
+        ).pack(pady=(0, 24))
+
+        levels = [
+            ("EASY", "Quick, one-move decisions", "easy", "#2a9d8f"),
+            ("MEDIUM", "Looks several moves ahead", "medium", "#3a86ff"),
+            ("HARD", "Deeper and more defensive search", "hard", "#d84a4a"),
+        ]
+        for title, description, level, color in levels:
+            self.menu_button(
+                menu,
+                f"{title}  •  {description}",
+                lambda selected=level: self.start_game(1, selected),
+                color,
+            ).pack(fill="x", pady=6)
+
+        self.menu_button(menu, "← BACK", self.show_menu, "#424b5a").pack(
+            fill="x", pady=(20, 0)
+        )
 
     @staticmethod
     def menu_button(parent: tk.Widget, text: str, command, color: str) -> tk.Button:
@@ -359,9 +418,10 @@ class CheckersApp:
             cursor="hand2",
         )
 
-    def start_game(self, mode: int) -> None:
+    def start_game(self, mode: int, ai_level: Optional[str] = None) -> None:
         self.clear_root()
         self.mode = mode
+        self.ai_level = ai_level
         self.game.reset()
         self.selected = None
 
@@ -411,18 +471,20 @@ class CheckersApp:
 
         self.canvas = tk.Canvas(
             self.root,
-            width=self.BOARD_SIZE,
-            height=self.BOARD_SIZE,
+            width=self.INITIAL_BOARD_SIZE,
+            height=self.INITIAL_BOARD_SIZE,
+            bg="#171b24",
             highlightthickness=0,
             cursor="hand2",
         )
-        self.canvas.pack(padx=16)
+        self.canvas.pack(fill="both", expand=True, padx=16)
         self.canvas.bind("<Button-1>", self.on_click)
+        self.canvas.bind("<Configure>", self.on_canvas_resize)
 
         tk.Label(
             self.root,
             text=(
-                "You are Red • Computer is Black • Captures are mandatory"
+                f"You are Red • Computer: {(ai_level or 'medium').title()} • Captures are mandatory"
                 if mode == 1
                 else "Red moves first • Captures are mandatory • Multiple jumps continue automatically"
             ),
@@ -430,6 +492,17 @@ class CheckersApp:
             fg="#8b949e",
             bg="#171b24",
         ).pack(pady=(8, 14))
+        self.draw()
+
+    def on_canvas_resize(self, event: tk.Event) -> None:
+        self.canvas_width = max(8, event.width)
+        self.canvas_height = max(8, event.height)
+        (
+            self.board_size,
+            self.offset_x,
+            self.offset_y,
+            self.cell,
+        ) = calculate_board_geometry(self.canvas_width, self.canvas_height)
         self.draw()
 
     def restart(self) -> None:
@@ -443,7 +516,11 @@ class CheckersApp:
     def on_click(self, event: tk.Event) -> None:
         if self.game.winner or (self.mode == 1 and self.game.turn == "b"):
             return
-        position = (event.y // self.CELL, event.x // self.CELL)
+        board_x = event.x - self.offset_x
+        board_y = event.y - self.offset_y
+        if not (0 <= board_x < self.board_size and 0 <= board_y < self.board_size):
+            return
+        position = (int(board_y // self.cell), int(board_x // self.cell))
         legal = self.game.available_moves()
 
         if self.selected:
@@ -467,7 +544,8 @@ class CheckersApp:
         self.ai_job = None
         if self.mode != 1 or self.game.winner or self.game.turn != "b":
             return
-        selected = choose_ai_move(self.game, ai_player="b", depth=3)
+        depth = AI_DEPTHS.get(self.ai_level or "medium", 3)
+        selected = choose_ai_move(self.game, ai_player="b", depth=depth)
         if selected:
             self.game.move(*selected)
         else:
@@ -487,13 +565,14 @@ class CheckersApp:
 
         for row in range(8):
             for col in range(8):
-                x1, y1 = col * self.CELL, row * self.CELL
-                x2, y2 = x1 + self.CELL, y1 + self.CELL
+                x1 = self.offset_x + col * self.cell
+                y1 = self.offset_y + row * self.cell
+                x2, y2 = x1 + self.cell, y1 + self.cell
                 color = self.DARK if (row + col) % 2 else self.LIGHT
                 self.canvas.create_rectangle(x1, y1, x2, y2, fill=color, outline=color)
 
                 if (row, col) in destinations:
-                    margin = self.CELL * 0.42
+                    margin = self.cell * 0.42
                     self.canvas.create_oval(
                         x1 + margin,
                         y1 + margin,
@@ -504,25 +583,26 @@ class CheckersApp:
                     )
 
         for (row, col), piece in self.game.board.items():
-            x1, y1 = col * self.CELL, row * self.CELL
-            margin = 10
+            x1 = self.offset_x + col * self.cell
+            y1 = self.offset_y + row * self.cell
+            margin = max(4, self.cell * 0.12)
             outline = self.GOLD if (row, col) == self.selected else "#e5e7eb"
             width = 5 if (row, col) == self.selected else 2
             self.canvas.create_oval(
                 x1 + margin,
                 y1 + margin,
-                x1 + self.CELL - margin,
-                y1 + self.CELL - margin,
+                x1 + self.cell - margin,
+                y1 + self.cell - margin,
                 fill=self.RED if self.game.owner(piece) == "r" else self.BLACK,
                 outline=outline,
                 width=width,
             )
             if piece.isupper():
                 self.canvas.create_text(
-                    x1 + self.CELL / 2,
-                    y1 + self.CELL / 2,
+                    x1 + self.cell / 2,
+                    y1 + self.cell / 2,
                     text="♛",
-                    font=("Sans", 28, "bold"),
+                    font=("Sans", max(14, int(self.cell * 0.35)), "bold"),
                     fill=self.GOLD,
                 )
 
@@ -533,7 +613,8 @@ class CheckersApp:
             else:
                 self.status.set(f"{name} wins!")
         elif self.mode == 1 and self.game.turn == "b":
-            self.status.set("Computer is thinking…")
+            level = (self.ai_level or "medium").title()
+            self.status.set(f"Computer is thinking… ({level})")
         elif self.game.forced_piece:
             self.status.set("Continue the capture with the highlighted piece.")
         else:

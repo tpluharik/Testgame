@@ -12,6 +12,8 @@ sys.modules[SPEC.name] = checkers
 SPEC.loader.exec_module(checkers)
 CheckersGame = checkers.CheckersGame
 choose_ai_move = checkers.choose_ai_move
+AI_DEPTHS = checkers.AI_DEPTHS
+calculate_board_geometry = checkers.calculate_board_geometry
 
 
 class CheckersGameTests(unittest.TestCase):
@@ -84,6 +86,30 @@ class CheckersGameTests(unittest.TestCase):
         self.assertTrue(game.move(*first))
         self.assertEqual(game.forced_piece, (4, 3))
         self.assertEqual(choose_ai_move(game), ((4, 3), (6, 5)))
+
+    def test_all_ai_difficulty_levels_choose_legal_moves(self):
+        self.assertEqual(AI_DEPTHS, {"easy": 1, "medium": 3, "hard": 5})
+        for level, depth in AI_DEPTHS.items():
+            with self.subTest(level=level):
+                game = CheckersGame()
+                game.turn = "b"
+                selected = choose_ai_move(game, depth=depth)
+                self.assertIsNotNone(selected)
+                source, destination = selected
+                self.assertIn(
+                    destination,
+                    {move.destination for move in game.available_moves()[source]},
+                )
+
+    def test_board_geometry_scales_and_centers(self):
+        size, offset_x, offset_y, cell = calculate_board_geometry(900, 600)
+        self.assertEqual(size, 600)
+        self.assertEqual(offset_x, 150)
+        self.assertEqual(offset_y, 0)
+        self.assertEqual(cell, 75)
+
+        size, offset_x, offset_y, cell = calculate_board_geometry(480, 720)
+        self.assertEqual((size, offset_x, offset_y, cell), (480, 0, 120, 60))
 
 
 if __name__ == "__main__":
